@@ -2106,6 +2106,11 @@
           Xếp loại: Xuất sắc 🎉
         </div>
 
+        <div id="result-gsheet-status" style="margin: 0.2rem auto 1.25rem auto; padding: 0.35rem 1rem; background: rgba(255,255,255,0.18); border-radius: 20px; font-size: 0.825rem; display: inline-flex; align-items: center; gap: 0.5rem; backdrop-filter: blur(4px);">
+          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#4ade80; box-shadow:0 0 6px #4ade80;"></span>
+          <span>Đã tự động gửi kết quả lên Google Sheets của giáo viên</span>
+        </div>
+
         <div class="result-stats-grid">
           <div class="stat-box">
             <div id="stat-correct" class="val" style="color: #4ade80;">16</div>
@@ -2335,6 +2340,34 @@
               </thead>
               <tbody id="t-item-analysis-body"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- Google Sheets Webhook Live Sync Card -->
+        <div class="card" style="background:#f0fdf4; border:1px solid #bbf7d0; margin-bottom:1.25rem;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+            <div style="display:flex; align-items:center; gap:0.85rem;">
+              <div style="width:40px; height:40px; border-radius:8px; background:#10b981; color:white; display:flex; align-items:center; justify-content:center; font-size:1.25rem; flex-shrink:0; box-shadow:0 2px 6px rgba(16,185,129,0.3);">
+                📊
+              </div>
+              <div>
+                <div style="font-weight:700; color:#065f46; font-size:0.95rem; display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                  <span>Đồng bộ Google Sheets tự động (Google Apps Script)</span>
+                  <span class="badge badge-accent" style="font-size:0.7rem;">ĐANG KÍCH HOẠT</span>
+                </div>
+                <div style="font-size:0.825rem; color:#047857; margin-top:2px;">
+                  Mỗi khi học sinh nộp bài, điểm số và thông tin sẽ tự động gửi thẳng về Google Sheets trực tuyến.
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn btn-sm btn-outline" style="border-color:#10b981; color:#065f46; font-weight:600;" onclick="testSendGoogleSheetPing()">
+                🔄 Gửi thử nghiệm (Ping Test)
+              </button>
+              <button class="btn btn-sm btn-accent" onclick="changeGoogleSheetUrlPrompt()">
+                ⚙️ Cấu hình Webhook URL
+              </button>
+            </div>
           </div>
         </div>
 
@@ -4285,6 +4318,17 @@ Lời giải: Giải thích chi tiết..."></textarea>
         userAnswers: state.userAnswers
       });
       renderAttemptHistory();
+
+      // Automatically sync exam result to Google Sheets via Webhook
+      syncResultToGoogleSheet({
+        studentName: state.studentName,
+        studentId: state.studentCode,
+        examTitle: state.currentExam.title,
+        score: roundedScore,
+        correctCount: correctQuestionsCount,
+        duration: timeSpentStr
+      });
+
       renderLatexInElement(document.getElementById("review-list"));
     }
 
@@ -4609,6 +4653,82 @@ Lời giải: Giải thích chi tiết..."></textarea>
       document.getElementById("screen-result").style.display = "none";
       document.getElementById("user-display-pill").style.display = "none";
       renderAttemptHistory();
+    }
+
+    /* =========================================================
+       8.4B. GOOGLE APPS SCRIPT / GOOGLE SHEETS LIVE SYNC ENGINE
+       ========================================================= */
+    const DEFAULT_GSHEET_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbylMWkNJE1VWEUFWOG3A9ZGnpKA_9jpmNsQjnKaEhjGJ_Qyd-23iD28nyhVaHubc36YEw/exec";
+    const GSHEET_URL_STORAGE_KEY = "EDUTEST_GSHEET_WEBAPP_URL";
+
+    function getGoogleSheetUrl() {
+      return localStorage.getItem(GSHEET_URL_STORAGE_KEY) || DEFAULT_GSHEET_WEBAPP_URL;
+    }
+
+    function setGoogleSheetUrl(url) {
+      if (!url || !url.trim()) {
+        localStorage.removeItem(GSHEET_URL_STORAGE_KEY);
+      } else {
+        localStorage.setItem(GSHEET_URL_STORAGE_KEY, url.trim());
+      }
+    }
+
+    function syncResultToGoogleSheet(data) {
+      const scriptUrl = getGoogleSheetUrl();
+      if (!scriptUrl) return;
+
+      const payload = {
+        studentName: data.studentName || state.studentName || "Thí sinh",
+        studentId: data.studentId || state.studentCode || "",
+        examTitle: data.examTitle || (state.currentExam ? state.currentExam.title : ""),
+        score: (data.score !== undefined) ? data.score : 0,
+        correctCount: (data.correctCount !== undefined) ? data.correctCount : 0,
+        duration: data.duration || data.timeSpent || ""
+      };
+
+      try {
+        fetch(scriptUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }).then(() => {
+          console.log("Đã gửi kết quả thi tới Google Sheet thành công:", payload);
+        }).catch(err => {
+          console.warn("Lỗi gửi kết quả thi tới Google Sheet:", err);
+        });
+      } catch (e) {
+        console.warn("Lỗi mạng khi fetch Google Sheet:", e);
+      }
+    }
+
+    function testSendGoogleSheetPing() {
+      const url = getGoogleSheetUrl();
+      if (!url) {
+        alert("Chưa cấu hình Google Apps Script Web App URL!");
+        return;
+      }
+      showToast("Đang gửi bản ghi kiểm tra tới Google Sheets...");
+      syncResultToGoogleSheet({
+        studentName: "Thí sinh thử nghiệm (Test)",
+        studentId: "SBD_TEST_99",
+        examTitle: state.currentExam ? state.currentExam.title : "Đề kiểm tra thử nghiệm",
+        score: 10,
+        correctCount: 40,
+        duration: "15p 00s"
+      });
+      setTimeout(() => {
+        showToast("✅ Đã phát lệnh gửi dữ liệu thử nghiệm tới Google Sheet!");
+      }, 500);
+    }
+
+    function changeGoogleSheetUrlPrompt() {
+      const currentUrl = getGoogleSheetUrl();
+      const newUrl = prompt("Nhập URL Web App Google Apps Script mới (kết thúc bằng /exec):", currentUrl);
+      if (newUrl !== null) {
+        setGoogleSheetUrl(newUrl);
+        showToast("Đã lưu URL Google Apps Script Web App!");
+      }
     }
 
     /* =========================================================
