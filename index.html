@@ -2237,6 +2237,10 @@
         🔒 Đăng xuất GV
       </button>
 
+      <div id="online-mode-badge" class="badge" style="font-size:0.74rem; padding:4px 9px; background:#f1f5f9; color:#475569;" title="Trạng thái kết nối Online / Offline">
+        💻 Offline
+      </div>
+
       <div id="user-display-pill" style="display: none;" class="badge badge-primary">
         <span id="user-display-name">Thí sinh</span>
       </div>
@@ -2961,6 +2965,24 @@
 
       <!-- ==================== SUBTAB 3: DEPLOYMENT & SERVER BLUEPRINT ==================== -->
       <div id="subtab-server" class="teacher-subtab">
+        <div class="server-guide-box" style="background:#eff6ff; border:1.5px solid #93c5fd;">
+          <h4 style="color:#1e40af;">☁️ Chế độ chạy Online trên GitHub Pages (Đồng bộ Đề thi + Danh sách Lớp + Lượt thi)</h4>
+          <p style="font-size:0.9rem; color:#1e3a8a; line-height:1.6;">
+            Khi đưa trang web lên <b>GitHub Pages</b>, học sinh truy cập từ điện thoại/máy tính khác sẽ tự động tải dữ liệu từ file <code>exams.json</code> đặt cùng thư mục với <code>index.html</code>. Mỗi khi giáo viên phát hành đề từ Kho riêng, thêm đề mới, cập nhật danh sách học sinh hoặc cấp thêm lượt thi, hãy bấm nút dưới đây và tải file <code>exams.json</code> lên GitHub:
+          </p>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.85rem;">
+            <button type="button" class="btn btn-primary btn-sm" style="font-weight:700;" onclick="downloadExamsJsonForGithub()">
+              ☁️ Tải exams.json (Đưa lên GitHub)
+            </button>
+            <button type="button" class="btn btn-accent btn-sm" onclick="copyStudentPortalLink()">
+              🎓 Copy Link Phòng thi HS (?mode=student)
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" style="background:#fff;" onclick="reloadOnlineGithubDataManual()">
+              🔄 Nạp lại dữ liệu từ Server Online
+            </button>
+          </div>
+        </div>
+
         <div class="server-guide-box">
           <h4>🚀 1. Chạy hoàn toàn Ngoại tuyến (Offline) - Dành cho lớp học không có Internet</h4>
           <p style="font-size:0.925rem; color:#475569; line-height:1.6;">
@@ -10265,26 +10287,78 @@ Lời giải: Giải thích chi tiết..."></textarea>
       return new TextDecoder().decode(bytes);
     }
 
+    function updateOnlineModeBadge(loadedFromServer) {
+      const badge = document.getElementById("online-mode-badge");
+      if (!badge) return;
+      const isHttp = (window.location.protocol === "http:" || window.location.protocol === "https:");
+      if (isHttp) {
+        badge.className = "badge badge-accent";
+        badge.style.background = "";
+        badge.style.color = "";
+        badge.textContent = loadedFromServer ? "🌐 Online (Đã đồng bộ)" : "🌐 Online Mode";
+        badge.title = loadedFromServer
+          ? "Đang chạy Online trên Web/GitHub Pages và đã đồng bộ exams.json"
+          : "Đang chạy Online trên Web/GitHub Pages";
+      } else {
+        badge.className = "badge";
+        badge.style.background = "#f1f5f9";
+        badge.style.color = "#475569";
+        badge.textContent = "💻 Offline";
+        badge.title = "Đang chạy trực tiếp từ file cục bộ (Offline)";
+      }
+    }
+
     async function loadOnlineGithubExamsJson() {
-      if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
+      updateOnlineModeBadge(false);
+      if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return false;
       try {
         const resp = await fetch("./exams.json?t=" + Date.now(), { cache: "no-store" });
-        if (!resp.ok) return;
+        if (!resp.ok) return false;
         const remoteData = await resp.json();
         const remoteExams = Array.isArray(remoteData) ? remoteData : (Array.isArray(remoteData.exams) ? remoteData.exams : []);
-        if (remoteExams.length === 0) return;
 
-        remoteExams.forEach(re => {
-          if (!re || !re.id || !Array.isArray(re.questions)) return;
-          const idx = state.examBank.findIndex(e => e.id === re.id);
-          if (idx >= 0) {
-            state.examBank[idx] = re;
-          } else {
-            state.examBank.unshift(re);
+        if (remoteExams.length > 0) {
+          remoteExams.forEach(re => {
+            if (!re || !re.id || !Array.isArray(re.questions)) return;
+            const idx = state.examBank.findIndex(e => e.id === re.id);
+            if (idx >= 0) {
+              state.examBank[idx] = re;
+            } else {
+              state.examBank.unshift(re);
+            }
+          });
+          localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(state.examBank));
+        }
+
+        if (!Array.isArray(remoteData) && remoteData && typeof remoteData === "object") {
+          if (Array.isArray(remoteData.students) && remoteData.students.length > 0) {
+            localStorage.setItem(STUDENT_ROSTER_KEY, JSON.stringify(remoteData.students));
+            localStorage.setItem(STUDENT_ROSTER_FIXED_FLAG, "1");
           }
-        });
+          if (remoteData.extraAttempts && typeof remoteData.extraAttempts === "object") {
+            const curMap = getExtraAttemptsMap();
+            const merged = Object.assign({}, curMap, remoteData.extraAttempts);
+            saveExtraAttemptsMap(merged);
+          }
+        }
+
+        updateOnlineModeBadge(true);
+        return true;
       } catch (e) {
         // Không có file exams.json trên host — dùng ngân hàng đề mặc định
+        return false;
+      }
+    }
+
+    async function reloadOnlineGithubDataManual() {
+      const ok = await loadOnlineGithubExamsJson();
+      if (ok) {
+        syncStudentRosterLoginUI();
+        initTeacherPortal();
+        filterExams();
+        showToast("🌐 Đã nạp dữ liệu mới nhất từ exams.json trên Server Online!");
+      } else {
+        alert("Không tìm thấy file exams.json trên máy chủ (hoặc đang mở offline file:///).\nNếu chạy trên GitHub Pages, hãy đảm bảo bạn đã tải file exams.json lên cùng thư mục với index.html.");
       }
     }
 
@@ -10384,7 +10458,14 @@ Lời giải: Giải thích chi tiết..."></textarea>
     }
 
     function downloadExamsJsonForGithub() {
-      const dataStr = JSON.stringify(state.examBank, null, 2);
+      const onlineBundle = {
+        version: "2.0",
+        updatedAt: new Date().toISOString(),
+        exams: state.examBank,
+        students: getStudentRoster(),
+        extraAttempts: getExtraAttemptsMap()
+      };
+      const dataStr = JSON.stringify(onlineBundle, null, 2);
       const blob = new Blob([dataStr], { type: "application/json;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -10394,7 +10475,7 @@ Lời giải: Giải thích chi tiết..."></textarea>
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast("☁️ Đã tải xuống file exams.json! Hãy đưa file này lên GitHub cùng thư mục với index.html.");
+      showToast("☁️ Đã tải xuống file exams.json (gồm Đề thi + Danh sách HS + Lượt thi)! Hãy đưa lên GitHub cùng thư mục với index.html.");
     }
 
     function editAppTitle() {
