@@ -3009,6 +3009,7 @@
               </p>
             </div>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="restoreFixedStudentRoster()">🔄 Khôi phục DS cố định (152 HS)</button>
               <button type="button" class="btn btn-outline btn-sm" onclick="downloadStudentTemplateCSV()">📥 Tải file mẫu (.csv)</button>
               <label class="btn btn-primary btn-sm" style="cursor:pointer; margin:0; font-weight:700;">
                 📤 Upload Excel/CSV (.xlsx, .csv)
@@ -12832,16 +12833,106 @@ Lời giải: Giải thích chi tiết..."></textarea>
        8.5B. QUẢN LÝ THÍ SINH CÁC LỚP & ĐĂNG NHẬP THÍ SINH
        ========================================================= */
     const STUDENT_ROSTER_KEY = "EDUTEST_STUDENT_ROSTER";
+    const STUDENT_ROSTER_FIXED_FLAG = "EDUTEST_FIXED_ROSTER_V1";
     const STUDENT_AUTH_SESSION_KEY = "EDUTEST_STUDENT_AUTH";
     const DEFAULT_STUDENT_PASSWORD = "Tqt@123Ph";
+
+    const DEFAULT_FIXED_STUDENTS_RAW = [
+      ["1","RAH LAN H' AN","11A13"],["2","NAY H' NGŨ CHÂU","11A13"],["3","NGUYỄN DƯƠNG BẢO CHÂU","11A13"],
+      ["4","SIU H' CHIÊN","11A13"],["5","SIU H' CHIÊU","11A13"],["6","KSOR H' SU CHIN","11A13"],
+      ["7","SIU H' CHUYẾT","11A13"],["8","NAY H' DỊU","11A13"],["9","KSOR H' NGUYỆT","11A13"],
+      ["10","NIÊ H' THƯ HẰNG","11A13"],["11","KSOR H' KHUYÊN","11A13"],["12","H' LIÊU Ê BAN","11A13"],
+      ["13","KPĂ THÙY LINH","11A13"],["14","SIU H' DA LINH","11A13"],["15","DOÃN THĂNG LONG","11A13"],
+      ["16","SIU LỰC","11A13"],["17","RƠ Ô H' YÊ MI","11A13"],["18","RMAH H' MIN","11A13"],
+      ["19","NAY NGHỊ","11A13"],["20","SIU H' NGUYỆT","11A13"],["21","SIU H' NHĔO","11A13"],
+      ["22","HOÀNG THỊ YẾN NHI","11A13"],["23","SIU H' NHUNG","11A13"],["24","NAY H' NƯN","11A13"],
+      ["25","NAY H' PAI","11A13"],["26","KSOR H' PUN","11A13"],["27","MAI ANH QUỐC","11A13"],
+      ["28","NAY H' RAN","11A13"],["29","NAY H' LY SA","11A13"],["30","KSOR H' SÂM","11A13"],
+      ["31","PHẠM THỊ HOÀI THƯƠNG","11A13"],["32","NÔNG VĂN TUẤN","11A13"],["33","SIU H' UT","11A13"],
+      ["34","SIU H' VÂN","11A13"],["35","SIU H' VUỐT","11A13"],["36","ĐẶNG LAN ANH","11A14"],
+      ["37","SIU H' BOEN","11A14"],["38","PHẠM NGỌC CHÂM","11A14"],["39","KSOR CHIẾN","11A14"],
+      ["40","NGUYỄN QUỲNH NGỌC DIỄM","11A14"],["41","RMAH H' DJOAT","11A14"],["42","NAY HẰNG","11A14"],
+      ["43","ĐỖ KHANG","11A14"],["44","TRẦN THỊ HƯƠNG LAN","11A14"],["45","NGUYỄN THỊ MỸ LỆ","11A14"],
+      ["46","NGUYỄN THỊ THÙY LINH","11A14"],["47","RCOM H' LINH","11A14"],["48","RÔ H' LINH","11A14"],
+      ["49","PHẠM TRÚC LY","11A14"],["50","LÊ THỊ TRÀ MY","11A14"],["51","TRẦN BẢO NAM","11A14"],
+      ["52","ĐOÀN LONG NHẬT","11A14"],["53","SIU H' NHƯ","11A14"],["54","ĐINH QUỐC NINH","11A14"],
+      ["55","TRẦN ANH PHÚC","11A14"],["56","VŨ THỊ BÍCH PHƯỢNG","11A14"],["57","LÊ THỊ HOÀNG QUYÊN","11A14"],
+      ["58","NAY H' SU RIN","11A14"],["59","RCOM H' SALY","11A14"],["60","KPĂ H' SANA","11A14"],
+      ["61","ĐẶNG THỊ THẢO","11A14"],["62","ĐỖ THỊ THẢO","11A14"],["63","SIU THẢO","11A14"],
+      ["64","HOÀNG NÔNG THANH THẾ","11A14"],["65","VI QUỐC THIÊN","11A14"],["66","SIU THOẠI","11A14"],
+      ["67","PHẠM HOÀNG THU THỦY","11A14"],["68","PHẠM THỊ PHƯƠNG THÚY","11A14"],["69","ĐINH NHẤT TÍN","11A14"],
+      ["70","PHAN THỊ MỸ TRÂM","11A14"],["71","TRƯƠNG HOÀNG TRUNG","11A14"],["72","HIAO - UN","11A14"],
+      ["73","RCOM H' ÚY","11A14"],["74","NAY H' WEA","11A14"],["75","KSOR H' AN","11A15"],
+      ["76","NGUYỄN HOÀNG KIM ANH","11A15"],["77","VI HẢI NGỌC BẢO","11A15"],["78","KPĂ CHANG","11A15"],
+      ["79","NAY H' CƯM","11A15"],["80","SIU ĐINH","11A15"],["81","KSOR H' ĐUỐT","11A15"],
+      ["82","SIU ELI","11A15"],["83","KPĂ GÔN","11A15"],["84","KSOR H'NƯ","11A15"],
+      ["85","ĐÀO DUY HẢI","11A15"],["86","NAY HÒNG","11A15"],["87","RMAH KIA","11A15"],
+      ["88","NGUYỄN THỊ LAN","11A15"],["89","MẠC KSOR THỊ LÀNH","11A15"],["90","HOÀNG THIÊN LÂM","11A15"],
+      ["91","KSOR H' LƯM","11A15"],["92","SIU H' NGAN","11A15"],["93","KPĂ H' NGÂP","11A15"],
+      ["94","NGÔ THỊ ÁNH NGỌC","11A15"],["95","ĐINH THỊ YẾN NHI","11A15"],["96","NGUYỄN THỊ YẾN NHI","11A15"],
+      ["97","KSOR H' NƠN","11A15"],["98","HOA HOÀNG THÚY PHƯƠNG","11A15"],["99","KSOR H' QUÝ","11A15"],
+      ["100","KSOR H' TÂM","11A15"],["101","SIU THEM","11A15"],["102","TRẦN NGỌC THUẬN","11A15"],
+      ["103","SIU NGỌC THÚY","11A15"],["104","LÊ THỊ NHÃ THY","11A15"],["105","SIU H' TIN","11A15"],
+      ["106","KSOR H' TRÂM","11A15"],["107","KSOR H' UY","11A15"],["108","SIU H' ƯN","11A15"],
+      ["109","ĐOÀN PHƯƠNG VY","11A15"],["110","VŨ THỊ TƯỜNG VY","11A15"],["111","RMAH H' YÊM","11A15"],
+      ["112","SIU H’ YÊM","11A15"],["113","NAY YOK","11A15"],["114","BÙI THỊ NGỌC ÁNH","10A16"],
+      ["115","NAY KSOR CHUYÊN","10A16"],["116","BÙI THỊ HỒNG CÚC","10A16"],["117","R'Ô DOANH","10A16"],
+      ["118","SIU H' DUY","10A16"],["119","TRẦN TIẾN ĐẠT","10A16"],["120","MẠC ÍCH ĐÔNG","10A16"],
+      ["121","LÊ XUÂN MINH ĐỨC","10A16"],["122","NGÔ NGỌC HÀ","10A16"],["123","SIU HIÊM","10A16"],
+      ["124","SIU H' HƯƠN","10A16"],["125","RMAH H' KƯ","10A16"],["126","PHẠM THU LIỄU","10A16"],
+      ["127","SIU H' SI LIN","10A16"],["128","DOÃN NGỌC ÁI LINH","10A16"],["129","PHAN NGUYỄN NHẬT LINH","10A16"],
+      ["130","NAY H' LƠP","10A16"],["131","KSOR H' LÝ","10A16"],["132","NAY H' MAI","10A16"],
+      ["133","KPĂ H' MƠ","10A16"],["134","BÙI THỊ TUYẾT MY","10A16"],["135","ĐỖ BẢO NAM","10A16"],
+      ["136","VŨ PHAN THẢO NGUYÊN","10A16"],["137","VŨ TRỌNG NGUYÊN","10A16"],["138","RMAH HÀ JUN NI","10A16"],
+      ["139","RƠ Ô H' NUY","10A16"],["140","NGUYỄN TẤN PHÚC","10A16"],["141","KSOR PHƯỚC","10A16"],
+      ["142","HOÀNG THỊ LỆ QUYÊN","10A16"],["143","NAY SĐÔNG","10A16"],["144","PHAN VĂN TIN","10A16"],
+      ["145","NGUYỄN THÙY TRANG","10A16"],["146","NÔNG NGUYỄN NGỌC TRÂM","10A16"],["147","KSOR H' TRÊM","10A16"],
+      ["148","NGUYỄN HOÀNG PHI TRƯỜNG","10A16"],["149","R'Ô H' TUẾ","10A16"],["150","NGUYỄN ĐƯỜNG THẢO VY","10A16"],
+      ["151","TRẦN THỊ TƯỜNG VY","10A16"],["152","NGUYỄN THÙY XUÂN","10A16"]
+    ];
+
+    function buildFixedStudentRoster() {
+      return DEFAULT_FIXED_STUDENTS_RAW.map(([tt, name, className]) => ({
+        id: `STU_FIXED_${tt}_${className}`,
+        tt: String(tt),
+        name: name,
+        className: className,
+        grade: extractGradeFromClass(className),
+        username: generateStudentUsername(name, className, tt),
+        password: DEFAULT_STUDENT_PASSWORD
+      }));
+    }
+
+    function restoreFixedStudentRoster() {
+      if (!confirm("Khôi phục danh sách 152 học sinh cố định (11A13, 11A14, 11A15, 10A16)?")) return;
+      const fixedList = buildFixedStudentRoster();
+      localStorage.setItem(STUDENT_ROSTER_FIXED_FLAG, "1");
+      saveStudentRoster(fixedList);
+      renderTeacherStudentsTab();
+      showToast("✅ Đã khôi phục danh sách 152 học sinh cố định!");
+    }
 
     function getStudentRoster() {
       try {
         const raw = localStorage.getItem(STUDENT_ROSTER_KEY);
-        const arr = raw ? JSON.parse(raw) : [];
-        return Array.isArray(arr) ? arr : [];
+        let arr = raw ? JSON.parse(raw) : null;
+        if (!Array.isArray(arr) || localStorage.getItem(STUDENT_ROSTER_FIXED_FLAG) !== "1") {
+          const fixed = buildFixedStudentRoster();
+          if (!Array.isArray(arr) || arr.length === 0) {
+            arr = fixed;
+          } else {
+            const existingKeys = new Set(arr.map(s => `${String(s.name || "").trim().toLowerCase()}__${String(s.className || "").trim().toLowerCase()}`));
+            fixed.forEach(fs => {
+              const k = `${fs.name.toLowerCase()}__${fs.className.toLowerCase()}`;
+              if (!existingKeys.has(k)) arr.push(fs);
+            });
+          }
+          localStorage.setItem(STUDENT_ROSTER_KEY, JSON.stringify(arr));
+          localStorage.setItem(STUDENT_ROSTER_FIXED_FLAG, "1");
+        }
+        return arr;
       } catch (e) {
-        return [];
+        return buildFixedStudentRoster();
       }
     }
 
