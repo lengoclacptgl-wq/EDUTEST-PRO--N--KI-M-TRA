@@ -12887,7 +12887,46 @@ Lời giải: Giải thích chi tiết..."></textarea>
       }
     }
 
-    function buildSafeSheetDetails(data) {
+    function shrinkDataUrlToBudget(dataUrl, maxChars) {
+      return new Promise((resolve) => {
+        if (!dataUrl || typeof dataUrl !== "string" || dataUrl.length <= maxChars) {
+          resolve(dataUrl || "");
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const attempts = [
+            { dim: 760, q: 0.48 },
+            { dim: 620, q: 0.38 },
+            { dim: 480, q: 0.30 },
+            { dim: 380, q: 0.24 }
+          ];
+          for (const att of attempts) {
+            let w = img.width;
+            let h = img.height;
+            if (w > att.dim || h > att.dim) {
+              if (w >= h) { h = Math.round((h * att.dim) / w); w = att.dim; }
+              else { w = Math.round((w * att.dim) / h); h = att.dim; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, w, h);
+            const out = canvas.toDataURL("image/jpeg", att.q);
+            if (out.length <= maxChars) {
+              resolve(out);
+              return;
+            }
+          }
+          resolve("");
+        };
+        img.onerror = () => resolve("");
+        img.src = dataUrl;
+      });
+    }
+
+    async function buildSafeSheetDetailsAsync(data) {
       const details = {
         action: data.action || "submit_final",
         examId: data.examId || "",
@@ -12908,27 +12947,40 @@ Lời giải: Giải thích chi tiết..."></textarea>
         userAnswers: data.userAnswers ? JSON.parse(JSON.stringify(data.userAnswers)) : null
       };
 
-      // Google Sheets giới hạn 50.000 ký tự / 1 ô -> nếu ảnh tự luận quá lớn thì giữ văn bản & ghi chú
+      // Google Sheets giới hạn 50.000 ký tự / 1 ô -> tự động nén ảnh vừa đủ ngân sách để giữ nguyên ảnh gửi lên Sheet
       try {
-        if (JSON.stringify(details).length > 46000 && details.userAnswers) {
+        if (JSON.stringify(details).length > 44000 && details.userAnswers) {
+          let totalImgs = 0;
           Object.keys(details.userAnswers).forEach(qId => {
             const v = details.userAnswers[qId];
-            if (v && typeof v === "object" && Array.isArray(v.images) && v.images.length > 0) {
-              v.images = v.images.map((im, i) => ({
-                name: im.name || `Anh_${i + 1}`,
-                dataUrl: ""
-              }));
+            if (v && typeof v === "object" && Array.isArray(v.images)) {
+              totalImgs += v.images.filter(im => im && im.dataUrl).length;
             }
           });
+          if (totalImgs > 0) {
+            const perImgBudget = Math.max(4500, Math.floor(38000 / totalImgs));
+            for (const qId of Object.keys(details.userAnswers)) {
+              const v = details.userAnswers[qId];
+              if (v && typeof v === "object" && Array.isArray(v.images)) {
+                for (let i = 0; i < v.images.length; i++) {
+                  const im = v.images[i];
+                  if (im && im.dataUrl) {
+                    im.dataUrl = await shrinkDataUrlToBudget(im.dataUrl, perImgBudget);
+                  }
+                }
+              }
+            }
+          }
         }
       } catch (e) {}
       return details;
     }
 
-    function syncResultToGoogleSheet(data) {
+    async function syncResultToGoogleSheet(data) {
       const scriptUrl = getGoogleSheetUrl();
       if (!scriptUrl) return;
 
+      const safeDetails = await buildSafeSheetDetailsAsync(data);
       const payload = {
         action: data.action || "submit_final",
         studentName: data.studentName || state.studentName || "Thí sinh",
@@ -12943,7 +12995,7 @@ Lời giải: Giải thích chi tiết..."></textarea>
         correctCount: (data.correctCount !== undefined) ? data.correctCount : 0,
         duration: data.duration || data.timeSpent || "",
         status: data.status || "Đã hoàn thành",
-        details: buildSafeSheetDetails(data)
+        details: safeDetails
       };
 
       try {
@@ -15492,10 +15544,15 @@ Lời giải: Giải thích chi tiết..."></textarea>
 
         const imgsHtml = hasImgs ? `
           <div style="display:flex; flex-wrap:wrap; gap:0.65rem; margin-top:0.6rem;">
-            ${essayObj.images.map((img, i) => `
+            ${essayObj.images.map((img, i) => (img && img.dataUrl && img.dataUrl.startsWith("data:image")) ? `
               <div style="border:1px solid #cbd5e1; border-radius:6px; overflow:hidden; background:#fff;">
                 <img src="${img.dataUrl}" alt="Ảnh ${i + 1}" onclick="openEssayImagePreview(this.src)" style="width:140px; height:105px; object-fit:cover; display:block; cursor:zoom-in;" title="Bấm để phóng to ảnh bài làm">
                 <div style="font-size:0.72rem; color:#475569; padding:2px 6px; background:#f8fafc; text-align:center;">Ảnh ${i + 1} (Bấm phóng to)</div>
+              </div>
+            ` : `
+              <div style="border:1px dashed #cbd5e1; border-radius:6px; padding:0.6rem 0.75rem; background:#fff; width:190px; font-size:0.76rem; color:#64748b; line-height:1.45;">
+                🖼️ <b>${escapeHtmlAttr((img && img.name) || ("Ảnh " + (i + 1)))}</b><br>
+                (Bài nộp cũ trước khi bật nén ảnh qua Google Sheet — chưa có dữ liệu ảnh)
               </div>
             `).join("")}
           </div>
